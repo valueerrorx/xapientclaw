@@ -1,32 +1,38 @@
 #!/usr/bin/env node
-// xapient-cron list | add NAME "SCHEDULE" | remove NAME  — edits workspace/cron/schedule.json (gateway reads it every minute)
+// xapient-cron list | add NAME "SCHEDULE" | remove NAME | precheck NAME ["CMD"]  — edits workspace/cron/schedule.json (gateway reads it every minute)
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from '../src/config.js';
-import { parse, readSchedule, scheduleFile } from '../src/scheduler.js';
+import { parse, readSchedule, scheduleFile, entryOf } from '../src/scheduler.js';
 
 const ws = loadConfig().claude.workspace;
 const [cmd = 'list', name, sched] = process.argv.slice(2);
 const fail = msg => { console.error(msg); process.exit(1); };
 const jobs = readSchedule(ws);
 const save = () => fs.writeFileSync(scheduleFile(ws), JSON.stringify(jobs, null, 2) + '\n');
+const put = (n, e) => { jobs[n] = e.precheck ? { cron: e.cron, precheck: e.precheck } : e.cron; };  // plain string without precheck
 
 if (cmd === 'list') {
-  const lines = Object.entries(jobs).map(([n, s]) => `${s}  ${n}`);
+  const lines = Object.entries(jobs).map(([n, v]) => { const e = entryOf(v); return `${e.cron}  ${n}${e.precheck ? `  [precheck: ${e.precheck}]` : ''}`; });
   console.log(lines.length ? lines.join('\n') : '(keine xapient jobs)');
 } else if (cmd === 'add') {
   if (!/^[a-z0-9-]+$/.test(name ?? '')) fail('name: nur a-z0-9-');
   if (!sched) fail('schedule fehlt');
   try { parse(sched); } catch (e) { fail(`schedule: ${e.message}`); }
   if (!fs.existsSync(path.join(ws, 'cron', `${name}.md`))) fail(`prompt fehlt: ${ws}/cron/${name}.md`);
-  jobs[name] = sched;
+  put(name, { ...entryOf(jobs[name]), cron: sched });  // keeps an existing precheck
   save();
   console.log(`ok: ${sched} -> ${name}`);
+} else if (cmd === 'precheck') {
+  if (!(name in jobs)) fail(`kein job: ${name}`);
+  put(name, { ...entryOf(jobs[name]), precheck: sched || undefined });  // no CMD = remove precheck
+  save();
+  console.log(sched ? `precheck ${name}: ${sched}` : `precheck ${name} entfernt`);
 } else if (cmd === 'remove') {
   if (!(name in jobs)) fail(`kein job: ${name}`);
   delete jobs[name];
   save();
   console.log(`removed: ${name}`);
 } else {
-  fail('usage: xapient-cron list | add NAME "SCHEDULE" | remove NAME');
+  fail('usage: xapient-cron list | add NAME "SCHEDULE" | remove NAME | precheck NAME ["CMD"]  (precheck: exit 3 = skip, exit 0 = stdout an Prompt, sonst normal)');
 }

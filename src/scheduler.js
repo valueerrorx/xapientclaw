@@ -1,6 +1,7 @@
-// minimal cron scheduler: workspace/cron/schedule.json {name: "m h dom mon dow"}, re-read every minute
+// minimal cron scheduler: workspace/cron/schedule.json {name: "m h dom mon dow" | {cron, precheck}}, re-read every minute
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 import { fireReminders } from './reminders.js';
 
 const MACROS = { '@hourly': '0 * * * *', '@daily': '0 0 * * *', '@weekly': '0 0 * * 0', '@monthly': '0 0 1 * *', '@yearly': '0 0 1 1 *' };
@@ -40,6 +41,31 @@ export function readSchedule(workspace) {
   try { return JSON.parse(fs.readFileSync(scheduleFile(workspace), 'utf8')); } catch { return {}; }
 }
 
+// entry = "expr" or {cron, precheck}
+export const entryOf = v => (typeof v === 'string' ? { cron: v } : { cron: v?.cron, precheck: v?.precheck });
+
+export const PRECHECK_SKIP = 3;  // precheck exit 3 = nothing to do -> no claude turn
+
+// run precheck: {skip} | {extra: stdout} | {error} (error -> cron runs normally)
+export function runPrecheck(cmd, cwd, timeoutMs = 60_000) {
+  return new Promise(resolve => {
+    execFile('bash', ['-c', cmd], { cwd, timeout: timeoutMs, maxBuffer: 1 << 20 }, (err, stdout) => {
+      if (!err) return resolve({ extra: String(stdout).trim().slice(0, 2000) });
+      if (err.code === PRECHECK_SKIP) return resolve({ skip: true });
+      resolve({ error: err.killed ? `timeout ${timeoutMs / 1000}s` : `exit ${err.code ?? err.signal}` });
+    });
+  });
+}
+
+// precheck then fire; precheck stdout goes as extra line into the prompt
+export async function fireWithPrecheck(name, prompt, precheck, cwd, fire, log, timeoutMs) {
+  if (!precheck) return fire(name, prompt);
+  const r = await runPrecheck(precheck, cwd, timeoutMs);
+  if (r.skip) return log(`cron ${name}: precheck -> skip`);
+  if (r.error) log(`cron ${name}: precheck fehlgeschlagen (${r.error}), laeuft normal`);
+  fire(name, r.extra ? `${prompt}\n\n[precheck] ${r.extra}` : prompt);
+}
+
 export function startScheduler(workspace, fire, log, send) {
   let reminding = false;  // no overlapping reminder runs
   const tick = () => {
@@ -48,11 +74,12 @@ export function startScheduler(workspace, fire, log, send) {
       Promise.resolve().then(() => fireReminders(workspace, send, log)).catch(e => log('reminders:', e.message)).finally(() => { reminding = false; });
     }
     const now = new Date();
-    for (const [name, expr] of Object.entries(readSchedule(workspace))) {
+    for (const [name, val] of Object.entries(readSchedule(workspace))) {
       try {
-        if (!matches(parse(expr), now)) continue;
+        const { cron, precheck } = entryOf(val);
+        if (!matches(parse(cron), now)) continue;
         const prompt = fs.readFileSync(path.join(workspace, 'cron', `${name}.md`), 'utf8').trim();
-        fire(name, prompt);
+        fireWithPrecheck(name, prompt, precheck, workspace, fire, log).catch(e => log(`cron ${name}:`, e.message));
       } catch (e) { log(`cron ${name}:`, e.message); }
     }
     setTimeout(tick, 60_000 - (Date.now() % 60_000) + 500);  // next minute boundary

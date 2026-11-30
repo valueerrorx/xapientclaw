@@ -5,6 +5,11 @@ import { loadConfig } from '../src/config.js';
 
 const cfg = loadConfig();
 const args = process.argv.slice(2);
+// Flags nie als Nachricht verschicken (--help landete sonst bei Thomas)
+if (args.some(a => /^-(-help|h)$/.test(a)) || (args[0]?.startsWith('-') && args[0] !== '--photo')) {
+  console.error('usage: xapient-send "text" | xapient-send --photo PATH [--photo PATH …] ["caption"] (Nicht-Bild = Dokument)');
+  process.exit(args.some(a => /^-(-help|h)$/.test(a)) ? 0 : 1);
+}
 const photos = [];
 for (let i = args.indexOf('--photo'); i >= 0; i = args.indexOf('--photo')) {
   if (!args[i + 1]) { console.error('usage: xapient-send --photo PATH [--photo PATH …] ["caption"]'); process.exit(1); }

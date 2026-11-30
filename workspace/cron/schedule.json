@@ -1,5 +1,13 @@
 {
   "dream": "17 3 * * *",
-  "jobwatch": "*/30 * * * *",
-  "morningbrief": "0 7 * * *"
+  "morningbrief": "0 7 * * *",
+  "jobwatch": {
+    "cron": "*/30 * * * *",
+    "precheck": "node /home/xapient/xapient/bin/xapient-job list | grep -q '\\[running\\]' || exit 3"
+  },
+  "tokenreminder": "0 9 23 10 *",
+  "playwatch": {
+    "cron": "15 */2 * * *",
+    "precheck": "node /home/xapient/aapps-tools/play/playwatch-precheck.mjs"
+  }
 }

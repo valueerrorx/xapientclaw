@@ -72,7 +72,14 @@
       "Bash(basename:*)",
       "Bash(dirname:*)",
       "Bash(gitleaks:*)",
-      "Bash(xapient-job:*)"
+      "Bash(xapient-job:*)",
+      "Bash(ha-api:*)",
+      "Bash(ssh:*)",
+      "Bash(scp:*)",
+      "Bash(/home/xapient/hd-tools/re/realesrgan-ncnn-vulkan:*)",
+      "Bash(/home/xapient/hd-tools/venv/bin/python:*)",
+      "Bash(/home/xapient/hd-tools/venv/bin/pip:*)",
+      "Bash(bash /home/xapient/aapps-tools/keys-and-backup.sh)"
     ],
     "deny": [
       "Bash(sudo:*)",
@@ -86,7 +93,8 @@
       "Read(~/.gnupg/**)",
       "Bash(git commit --no-verify:*)",
       "Bash(git commit -n:*)",
-      "Bash(git push --no-verify:*)"
+      "Bash(git push --no-verify:*)",
+      "Read(~/.config/ha/**)"
     ]
   }
 }

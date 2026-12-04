@@ -1,0 +1,16 @@
+# Alternative zur Schleife: systemd-User-Unit (~/.config/systemd/user/), braucht eine laufende User-Session/Linger.
+# Ohne CLAUDE_CODE_OAUTH_TOKEN gilt ~/.claude/.credentials.json.
+[Unit]
+Description=xapient gateway (Digiversum)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/xapient
+ExecStart=/usr/bin/node src/gateway.js --config=%h/digiversum/config.json
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=TZ=Europe/Vienna
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,40 @@
+{
+  "name": "digiversum",
+  "channel": "telegram",
+  "owners": ["DEINE_TELEGRAM_USER_ID", "ZWEITES_KONTO_USER_ID"],
+  "notifyChat": "-100GRUPPEN_CHAT_ID",
+  "setupHints": false,
+  "telegram": {
+    "tokenFile": "~/secrets/digiversum-bot-token",
+    "groups": ["-100GRUPPEN_CHAT_ID"]
+  },
+  "http": {
+    "host": "127.0.0.1",
+    "port": 7778,
+    "token": "CHANGE-ME-eigener-langer-zufallsstring"
+  },
+  "claude": {
+    "bin": "claude",
+    "workspace": "workspace",
+    "addDirs": ["/srv/data/thomas/GIT/DIGIVERSUM"],
+    "model": null,
+    "maxTurns": 150,
+    "timeoutMin": 45,
+    "persistent": true,
+    "autocompact": 100000,
+    "resetAfterCron": []
+  },
+  "transcription": {
+    "enabled": true,
+    "whisperCli": "~/whisper.cpp/build/bin/whisper-cli",
+    "model": "~/whisper.cpp/models/ggml-small.bin",
+    "language": "de",
+    "ffmpeg": "ffmpeg",
+    "threads": 4,
+    "timeoutSec": 600
+  },
+  "tts": { "enabled": false },
+  "heartbeatSec": 1800,
+  "photoRoots": ["/srv/data/thomas/GIT/DIGIVERSUM", "workspace"],
+  "stateFile": "state.json"
+}

@@ -5,7 +5,7 @@ import path from 'node:path';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const MAX_CHUNK = 4000;  // telegram limit is 4096
 
-export function createTelegram({ token, inboxDir, apiUrl = 'https://api.telegram.org' }, log) {
+export function createTelegram({ token, inboxDir, groups = [], apiUrl = 'https://api.telegram.org' }, log) {
   const api = `${apiUrl}/bot${token}`;
 
   async function call(method, params = {}) {
@@ -150,11 +150,16 @@ export function createTelegram({ token, inboxDir, apiUrl = 'https://api.telegram
         for (const u of updates) {
           offset = u.update_id + 1;
           const m = u.message;
-          if (!m || m.chat.type !== 'private') continue;  // direct chats only
-          if (!allow(String(m.from.id))) { log('ignored message from', m.from.id, m.from.username ?? ''); continue; }  // before any download
+          if (!m) continue;
+          const group = /^(super)?group$/.test(m.chat.type);
+          if (m.chat.type !== 'private' && !group) continue;  // direct chats + groups only
+          if (group && !groups.includes(String(m.chat.id))) { log('ignored group', m.chat.id, m.chat.title ?? ''); continue; }
+          if (!m.from || !allow(String(m.from.id))) { log('ignored message from', m.from?.id, m.from?.username ?? ''); continue; }  // before any download
           await onMessage({
-            from: String(m.from.id),
+            from: String(m.chat.id),  // reply target: private = user id, group = group chat_id
             name: m.from.username ?? m.from.first_name,
+            sender: [m.from.first_name, m.from.username && `@${m.from.username}`].filter(Boolean).join(' '),
+            group: group ? (m.chat.title ?? String(m.chat.id)) : null,
             text: m.text ?? m.caption ?? '',
             attachments: await attachments(m),
           });

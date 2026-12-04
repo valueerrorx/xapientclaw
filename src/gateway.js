@@ -287,6 +287,7 @@ const server = http.createServer(async (req, res) => {
       return reply(202, { queued: true, position: queue.length });
     }
     if (req.method === 'POST' && req.url === '/restart') {
+      if (cfg.http.allowRestart === false) return reply(403, { error: 'restart disabled' });  // instance may not restart itself
       restartPending = true;
       if (!busy) setTimeout(() => { log('restart'); process.exit(1); }, 500);  // non-zero -> systemd restarts (on-failure)
       return reply(202, { restart: busy ? 'after current job' : 'now' });

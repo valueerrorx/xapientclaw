@@ -1,14 +1,22 @@
 #!/usr/bin/env node
-// xapient-send "text" (or via stdin) | xapient-send --photo PATH [--photo PATH …] ["caption"]: message the owner
+// xapient-send [--to ID] "text" (or via stdin) | xapient-send [--to ID] --photo PATH [--photo PATH …] ["caption"]
+// message the owner, or with --to another account from config.owners
 import path from 'node:path';
 import { loadConfig } from '../src/config.js';
 
 const cfg = loadConfig();
 const args = process.argv.slice(2);
 // Flags nie als Nachricht verschicken (--help landete sonst bei Thomas)
-if (args.some(a => /^-(-help|h)$/.test(a)) || (args[0]?.startsWith('-') && args[0] !== '--photo')) {
-  console.error('usage: xapient-send "text" | xapient-send --photo PATH [--photo PATH …] ["caption"] (Nicht-Bild = Dokument)');
+if (args.some(a => /^-(-help|h)$/.test(a)) || (args[0]?.startsWith('-') && !['--photo', '--to'].includes(args[0]))) {
+  console.error('usage: xapient-send [--to ID] "text" | xapient-send [--to ID] --photo PATH [--photo PATH …] ["caption"] (Nicht-Bild = Dokument; --to = andere Chat-ID aus owners)');
   process.exit(args.some(a => /^-(-help|h)$/.test(a)) ? 0 : 1);
+}
+let to;
+const ti = args.indexOf('--to');
+if (ti >= 0) {
+  if (!/^-?\d+$/.test(args[ti + 1] ?? '')) { console.error('usage: xapient-send --to CHAT_ID …'); process.exit(1); }
+  to = args[ti + 1];
+  args.splice(ti, 2);
 }
 const photos = [];
 for (let i = args.indexOf('--photo'); i >= 0; i = args.indexOf('--photo')) {
@@ -23,7 +31,7 @@ if (!photos.length && !text.trim()) { console.error('usage: xapient-send "text"'
 const res = await fetch(`http://${cfg.http.host}:${cfg.http.port}/${photos.length ? 'send-photo' : 'send'}`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', 'x-xapient-token': cfg.http.token },
-  body: JSON.stringify(photos.length ? { paths: photos, caption: text || undefined } : { text }),
+  body: JSON.stringify(photos.length ? { paths: photos, caption: text || undefined, to } : { text, to }),
 });
 if (!res.ok) { console.error(await res.text()); process.exit(1); }
 console.log('sent');

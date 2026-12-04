@@ -235,7 +235,7 @@ async function onMessage(msg) {
   const ack = busy ? `message received! in queue (#${queue.length + 1})` : 'message received! working...';
   channel.send(msg.from, ack).catch(() => {});  // immediate receipt confirmation
   const inboundVoice = transcripts.length > 0;  // incoming was a voice/audio note -> 'auto' mode speaks back
-  const via = msg.group ? ` von ${msg.sender} in ${msg.group}` : owners.length > 1 && msg.sender ? ` von ${msg.sender}` : '';  // which account/chat sent it
+  const via = msg.group ? ` von ${msg.sender} in ${msg.group}` : owners.length > 1 && msg.sender ? ` von ${msg.sender} (id ${msg.from})` : '';  // which account/chat sent it
   enqueue(() => ask(`[${channel.name} ${stamp()}${via}] ${body}`, channel.name, msg.from, { inboundVoice }));
 }
 
@@ -260,9 +260,11 @@ const server = http.createServer(async (req, res) => {
   if (req.headers['x-xapient-token'] !== cfg.http.token) return reply(401, { error: 'unauthorized' });
   try {
     const body = await readJson(req);
+    const to = body.to == null ? owner : String(body.to);  // optional: another allowed account
+    if (to !== owner && !owners.includes(to)) return reply(403, { error: `recipient not allowed: ${to}` });
     if (req.method === 'POST' && req.url === '/send') {
       if (!body.text) return reply(400, { error: 'text missing' });
-      await channel.send(owner, String(body.text));
+      await channel.send(to, String(body.text));
       return reply(200, { ok: true });
     }
     if (req.method === 'POST' && req.url === '/send-photo') {
@@ -277,7 +279,7 @@ const server = http.createServer(async (req, res) => {
         if (!fs.statSync(real).isFile()) return reply(400, { error: `not a file: ${p}` });
         files.push(real);
       }
-      await channel.sendPhotos(owner, files, body.caption ? String(body.caption) : undefined);
+      await channel.sendPhotos(to, files, body.caption ? String(body.caption) : undefined);
       return reply(200, { ok: true, count: files.length });
     }
     if (req.method === 'POST' && req.url === '/inject') {

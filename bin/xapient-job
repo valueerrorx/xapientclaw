@@ -4,10 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { loadConfig } from '../src/config.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const JOBS_DIR = path.join(ROOT, 'workspace', 'jobs');
+const JOBS_DIR = path.join(loadConfig().claude.workspace, 'jobs');  // per instance
 fs.mkdirSync(JOBS_DIR, { recursive: true });
 
 const metaPath = (n) => path.join(JOBS_DIR, `${n}.json`);

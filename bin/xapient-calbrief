@@ -6,12 +6,11 @@
 // Best-effort per feed: a failing feed is noted, never crashes the rest.
 import ical from 'node-ical';
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { loadConfig } from '../src/config.js';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 let cfg;
-try { cfg = JSON.parse(readFileSync(join(ROOT, 'workspace/private/calendars.json'), 'utf8')); }
+try { cfg = JSON.parse(readFileSync(join(loadConfig().claude.workspace, 'private/calendars.json'), 'utf8')); }
 catch (e) { console.error(`[calbrief] config missing/unreadable: ${e.message}`); process.exit(2); }
 
 const TZ = cfg.tz || 'Europe/Vienna';

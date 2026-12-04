@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { loadConfig } from './config.js';
+import { loadConfig, configArg } from './config.js';
 import { createSignal } from './signal.js';
 import { createTelegram } from './telegram.js';
 import { runClaude } from './claude.js';
@@ -12,13 +12,13 @@ import { startScheduler } from './scheduler.js';
 import { createTranscriber } from './transcribe.js';
 import { createTts } from './tts.js';
 
-const cfg = loadConfig();
+const cfg = loadConfig(configArg(process.argv.slice(2)));
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const channel = cfg.channel === 'signal' ? createSignal(cfg.signal, log) : createTelegram(cfg.telegram, log);
 const transcriber = createTranscriber(cfg.transcription, log);
 const tts = createTts(cfg, log);
 const owners = cfg.owners.map(String);
-const owner = owners[0];  // primary recipient for agent/cron messages
+const owner = String(cfg.notifyChat ?? owners[0]);  // primary recipient for agent/cron messages (may be a group chat_id)
 
 // --- state (current session) ---
 let state = { sessionId: null };
@@ -103,8 +103,8 @@ if (cfg.claude.persistent) {
 // Boot notification: tell Thomas we (re)started and in which mode. Fires once per
 // gateway start (the daemon stays up; per-turn claude spawns don't reboot it).
 channel.send(owner, usePersistent
-  ? '♻️ xapient neu gestartet — 🟢 <b>persistent</b> (ein Dauerprozess, bleibt wach zwischen Turns)'
-  : '♻️ xapient neu gestartet — 🟡 per-turn (-p)'
+  ? `♻️ ${cfg.name} neu gestartet — 🟢 <b>persistent</b> (ein Dauerprozess, bleibt wach zwischen Turns)`
+  : `♻️ ${cfg.name} neu gestartet — 🟡 per-turn (-p)`
 ).catch(() => {});
 
 // Log whether the voice service is reachable (non-blocking; voice stays optional).
@@ -113,6 +113,7 @@ if (tts.enabled) tts.health().then(ok => log(`tts service ${ok ? 'reachable' : '
 // First-run helper: on boot, tell the owner which optional features still need setup.
 // Stays quiet once everything is in place (only messages when something is missing).
 (async () => {
+  if (cfg.setupHints === false) return;  // e.g. second instance without calendar/voice
   const warn = [];
   const calFile = `${cfg.claude.workspace}/private/calendars.json`;
   let cal = '';
@@ -191,7 +192,7 @@ async function ask(prompt, origin, to = owner, opts = {}) {
 
 // --- chat commands ---
 const commands = {
-  '/start': () => 'xapient bereit. /help für Befehle.',
+  '/start': () => `${cfg.name} bereit. /help für Befehle.`,
   '/help': () => '/new – neue Session\n/stop – laufenden Job abbrechen + Queue leeren\n/status – Status\n/voice an|aus|auto – Sprachantworten',
   '/new': () => { state.sessionId = null; saveState(); session?.reset(); return '🆕 Neue Session beim nächsten Auftrag.'; },
   '/voice': (arg) => {
@@ -234,7 +235,8 @@ async function onMessage(msg) {
   const ack = busy ? `message received! in queue (#${queue.length + 1})` : 'message received! working...';
   channel.send(msg.from, ack).catch(() => {});  // immediate receipt confirmation
   const inboundVoice = transcripts.length > 0;  // incoming was a voice/audio note -> 'auto' mode speaks back
-  enqueue(() => ask(`[${channel.name} ${stamp()}] ${body}`, channel.name, msg.from, { inboundVoice }));
+  const via = msg.group ? ` von ${msg.sender} in ${msg.group}` : owners.length > 1 && msg.sender ? ` von ${msg.sender}` : '';  // which account/chat sent it
+  enqueue(() => ask(`[${channel.name} ${stamp()}${via}] ${body}`, channel.name, msg.from, { inboundVoice }));
 }
 
 // --- local http api: /send (agent -> you), /inject (cron -> agent) ---
@@ -251,7 +253,7 @@ function inject(name, prompt) {
   enqueue(() => ask(`[cron:${name} ${stamp()}] ${prompt}`, `cron:${name}`));
 }
 
-const PHOTO_ROOTS = ['/home/xapient', '/srv/data/thomas/GIT'];  // only these may be sent via /send-photo
+const PHOTO_ROOTS = cfg.photoRoots;  // only these may be sent via /send-photo
 
 const server = http.createServer(async (req, res) => {
   const reply = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };

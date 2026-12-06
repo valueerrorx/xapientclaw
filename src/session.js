@@ -3,18 +3,20 @@
 // open stdin, so the agent stays "awake" between turns: subagents survive, no
 // per-turn memory reload. Each incoming message is written as one stream-json user
 // message; the matching `result` event resolves that turn. The gateway's serial
-// queue guarantees only one turn is in flight at a time.
+// queue guarantees only one turn is in flight at a time. Turns claude starts on its
+// own (background agent finished -> task notification) go to onUnsolicited.
 //
 // Resilience: if the child dies (crash, hung-turn kill), it is respawned on the next
 // ask with `--resume <sessionId>` so the conversation continues. If persistent mode
 // can't even come up, start() rejects and the gateway falls back to per-turn `-p`.
 import { spawn } from 'node:child_process';
 
-export function createSession(cfg, onEvent = null, initialSessionId = null) {
+export function createSession(cfg, onEvent = null, initialSessionId = null, onUnsolicited = null) {
   const c = cfg.claude;
   let child = null;
   let sessionId = initialSessionId;  // learned from events; used to --resume after a crash
   let pending = null;                // the single in-flight turn
+  let freeText = '';                 // last text of a turn claude started itself (task notification)
   let buf = '';
 
   function handleLine(line) {
@@ -22,17 +24,19 @@ export function createSession(cfg, onEvent = null, initialSessionId = null) {
     let evt; try { evt = JSON.parse(s); } catch { return; }  // ignore non-JSON noise
     if (evt.session_id) sessionId = evt.session_id;
     if (onEvent) { try { onEvent(evt); } catch {} }
-    if (!pending) return;
     if (evt.type === 'assistant' && evt.message?.content) {
       const t = evt.message.content.filter(b => b.type === 'text').map(b => b.text).join('').trim();
-      if (t) pending.lastText = t;
+      if (t) { if (pending) pending.lastText = t; else freeText = t; }
     }
-    if (evt.type === 'result') {
-      const p = pending; pending = null;
-      clearTimeout(p.timer);
-      const text = evt.is_error ? `⚠️ ${evt.subtype ?? 'error'}: ${evt.result ?? ''}` : (evt.result ?? p.lastText);
-      p.resolve({ text, sessionId: evt.session_id ?? sessionId, cost: evt.total_cost_usd, turns: evt.num_turns });
-    }
+    if (evt.type !== 'result') return;
+    const fallback = pending ? pending.lastText : freeText;
+    const text = evt.is_error ? `⚠️ ${evt.subtype ?? 'error'}: ${evt.result ?? ''}` : (evt.result ?? fallback);
+    const res = { text, sessionId: evt.session_id ?? sessionId, cost: evt.total_cost_usd, turns: evt.num_turns };
+    freeText = '';
+    if (!pending) { if (onUnsolicited) { try { onUnsolicited(res); } catch {} } return; }  // no ask() waiting -> self-started turn
+    const p = pending; pending = null;
+    clearTimeout(p.timer);
+    p.resolve(res);
   }
 
   function spawnChild() {

@@ -19,6 +19,7 @@ const transcriber = createTranscriber(cfg.transcription, log);
 const tts = createTts(cfg, log);
 const owners = cfg.owners.map(String);
 const owner = owners[0];  // primary recipient for agent/cron messages
+let lastTo = owner;  // recipient of the last ask -> gets replies of turns claude starts itself
 
 // --- state (current session) ---
 let state = { sessionId: null };
@@ -88,8 +89,16 @@ async function run(prompt, sessionId, origin) {
   try { return await done; } finally { current = null; activity = null; }
 }
 
+// Turn without ask() (background agent finished -> task notification): reply to last requester.
+function onUnsolicited(res) {
+  if (res.sessionId) { state.sessionId = res.sessionId; saveState(); }
+  const text = (res.text ?? '').trim();
+  log(`done [unsolicited -> ${lastTo === owner ? 'owner' : 'other'}] turns=${res.turns} cost=${res.cost ?? '-'}`);
+  if (text && text !== 'NOOP') channel.send(lastTo, text).catch(e => log('send failed', e.message));
+}
+
 if (cfg.claude.persistent) {
-  session = createSession(cfg, onEvent, state.sessionId);
+  session = createSession(cfg, onEvent, state.sessionId, onUnsolicited);
   try {
     await session.start();
     usePersistent = true;
@@ -147,6 +156,7 @@ function maybeSpeak(to, text, origin, inboundVoice) {
 async function ask(prompt, origin, to = owner, opts = {}) {
   const interactive = !origin.startsWith('cron');  // cron replies are NOOP-silent -> no heartbeat
   const started = Date.now();
+  lastTo = to;
   try { fs.unlinkSync(STATUS_FILE); } catch {}  // drop stale status from a previous job
   const typing = setInterval(() => channel.typing(to).catch(() => {}), channel.typingEveryMs);  // typing indicator expires
   channel.typing(to).catch(() => {});
